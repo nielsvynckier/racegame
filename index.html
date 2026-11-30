@@ -169,6 +169,26 @@
   .row { display: flex; gap: 18px; margin-top: 12px; }
   .row .bigbtn { font-size: 34px; padding: 16px 34px; }
 
+  /* Parents panel */
+  #parentBtn { position: absolute; right: calc(20px + env(safe-area-inset-right)); bottom: calc(16px + env(safe-area-inset-bottom)); }
+  .pill.small { height: 46px; font-size: 20px; border-width: 3px; padding: 0 14px; }
+  #parentScreen { background: rgba(0,0,0,.55); z-index: 5; }
+  .parentCard {
+    background: #fff; color: #333; border-radius: 24px; padding: 18px 26px 22px; width: min(560px, 90vw);
+    max-height: 92vh; overflow-y: auto; text-align: left; font-family: system-ui, sans-serif;
+    display: flex; flex-direction: column; gap: 8px; box-shadow: 0 10px 0 rgba(0,0,0,.25);
+  }
+  .parentCard h3 { margin: 6px 0 0; font-size: 20px; }
+  .parentCard p { margin: 0; font-size: 15px; color: #555; }
+  .parentCard textarea {
+    width: 100%; box-sizing: border-box; font: 13px ui-monospace, Menlo, monospace; padding: 8px;
+    border: 2px solid #ccc; border-radius: 10px; resize: none; word-break: break-all;
+    -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; touch-action: auto;
+  }
+  .smallbtn { align-self: flex-start; font-size: 17px; font-weight: 700; padding: 10px 18px; border-radius: 12px; border: 0; background: #2f7de1; color: #fff; }
+  .smallbtn.grey { background: #888; align-self: flex-end; }
+  #backupMsg { font-weight: 700; min-height: 1em; }
+
   #rotate {
     position: fixed; inset: 0; background: #ffb703; display: none;
     flex-direction: column; align-items: center; justify-content: center; gap: 20px;
@@ -216,6 +236,21 @@
   </div>
   <h2>Kies een wereld</h2>
   <div id="worldGrid"></div>
+  <button id="parentBtn" class="pill small">👪 Ouders</button>
+</div>
+
+<div id="parentScreen" class="screen hidden">
+  <div class="card parentCard scroll">
+    <h3>Voor ouders: back-up</h3>
+    <p>Bewaar deze code (bijvoorbeeld in Notities). Zo kan je de sterren, wagens en medailles later terugzetten, ook in de app op het beginscherm of op een andere iPad.</p>
+    <textarea id="backupOut" readonly rows="3"></textarea>
+    <button id="copyBtn" class="smallbtn">📋 Kopieer code</button>
+    <h3>Code terugzetten</h3>
+    <textarea id="backupIn" rows="3" placeholder="Plak hier een back-upcode"></textarea>
+    <button id="restoreBtn" class="smallbtn">↩️ Zet terug</button>
+    <p id="backupMsg"></p>
+    <button id="parentClose" class="smallbtn grey">Sluiten</button>
+  </div>
 </div>
 
 <div id="garageScreen" class="screen hidden">
@@ -245,10 +280,10 @@
 
 <div id="rotate"><div class="phone">📱</div>Draai je iPad</div>
 
-<script src="js/util.js?v=3"></script>
-<script src="js/audio.js?v=3"></script>
-<script src="js/vehicles.js?v=3"></script>
-<script src="js/worlds.js?v=3"></script>
-<script src="js/game.js?v=3"></script>
+<script src="js/util.js?v=4"></script>
+<script src="js/audio.js?v=4"></script>
+<script src="js/vehicles.js?v=4"></script>
+<script src="js/worlds.js?v=4"></script>
+<script src="js/game.js?v=4"></script>
 </body>
 </html>

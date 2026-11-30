@@ -693,6 +693,7 @@ turboBtn.addEventListener('pointerdown', e => { e.preventDefault(); useTurbo(); 
 
 const KEYS = { ArrowRight: 'gas', ArrowUp: 'gas', KeyD: 'gas', ArrowLeft: 'brake', ArrowDown: 'brake', KeyA: 'brake' };
 addEventListener('keydown', e => {
+  if (e.target.tagName === 'TEXTAREA') return;
   if (KEYS[e.code]) { input[KEYS[e.code]] = true; e.preventDefault(); }
   if (e.code === 'Space') { useTurbo(); e.preventDefault(); }
 });
@@ -718,6 +719,50 @@ $('mapBtn').addEventListener('click', () => { Sound.click(); openMap(); });
 $('homeBtn').addEventListener('click', () => { Sound.click(); openMap(); });
 $('garageBtn').addEventListener('click', () => { Sound.click(); openGarage(); });
 $('garageBack').addEventListener('click', () => { Sound.click(); openMap(); });
+
+// ---------- Backup code (parents) ----------
+const BACKUP_PREFIX = 'ISAAC1-';
+function makeBackupCode() {
+  const data = { stars: save.stars, car: save.car, colors: save.colors, best: save.best };
+  return BACKUP_PREFIX + btoa(unescape(encodeURIComponent(JSON.stringify(data))));
+}
+function readBackupCode(code) {
+  code = code.replace(/\s+/g, '');
+  if (!code.startsWith(BACKUP_PREFIX)) throw new Error('prefix');
+  const d = JSON.parse(decodeURIComponent(escape(atob(code.slice(BACKUP_PREFIX.length)))));
+  if (typeof d.stars !== 'number' || d.stars < 0 || !isFinite(d.stars)) throw new Error('stars');
+  return {
+    stars: Math.floor(d.stars),
+    car: VEHICLES.some(v => v.id === d.car) ? d.car : 'monster',
+    colors: d.colors && typeof d.colors === 'object' ? d.colors : {},
+    best: d.best && typeof d.best === 'object' ? d.best : {},
+  };
+}
+const parentScreen = $('parentScreen'), backupMsg = $('backupMsg');
+$('parentBtn').addEventListener('click', () => {
+  Sound.click();
+  $('backupOut').value = makeBackupCode();
+  $('backupIn').value = ''; backupMsg.textContent = '';
+  parentScreen.classList.remove('hidden');
+});
+$('parentClose').addEventListener('click', () => { parentScreen.classList.add('hidden'); renderMap(); });
+$('copyBtn').addEventListener('click', async () => {
+  const out = $('backupOut');
+  try { await navigator.clipboard.writeText(out.value); backupMsg.textContent = '✅ Gekopieerd! Plak de code ergens waar je ze bewaart.'; }
+  catch (e) { out.focus(); out.select(); backupMsg.textContent = 'Kopiëren lukte niet automatisch: de code is geselecteerd, kies "Kopieer".'; }
+  backupMsg.style.color = '#2a8a3a';
+});
+$('restoreBtn').addEventListener('click', () => {
+  try {
+    const d = readBackupCode($('backupIn').value);
+    Object.assign(save, d); persist();
+    $('backupOut').value = makeBackupCode();
+    backupMsg.textContent = `✅ Teruggezet: ${d.stars} ⭐`; backupMsg.style.color = '#2a8a3a';
+    updateStarCounts();
+  } catch (e) {
+    backupMsg.textContent = '❌ Deze code klopt niet. Kijk of je de hele code hebt geplakt.'; backupMsg.style.color = '#c0392b';
+  }
+});
 // Wake up audio on any tap (iOS needs a touch before sound can play)
 addEventListener('pointerdown', () => Sound.init(), { once: false, passive: true });
 document.addEventListener('gesturestart', e => e.preventDefault());
