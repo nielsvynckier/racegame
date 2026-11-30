@@ -74,7 +74,7 @@ const Sound = (() => {
     eng.o1.frequency.setTargetAtTime(base, t, 0.06);
     eng.o2.frequency.setTargetAtTime(base * 1.5, t, 0.06);
     eng.f.frequency.setTargetAtTime(300 + s * 1.1 + (th > 0 ? 350 : 0) + (turbo ? 600 : 0), t, 0.08);
-    eng.g.gain.setTargetAtTime(0.07 + (th > 0 ? 0.06 : 0) + (turbo ? 0.05 : 0), t, 0.08);
+    eng.g.gain.setTargetAtTime(0.05 + (th > 0 ? 0.035 : 0) + (turbo ? 0.03 : 0), t, 0.08); // kept soft on purpose
   }
   function engineStop() {
     if (!eng) return;
@@ -88,8 +88,11 @@ const Sound = (() => {
   return {
     init, setMuted, engineStart, engine, engineStop,
     get muted() { return muted; },
-    beep:      () => tone(520, 0.25, { type: 'square', vol: 0.15 }),
-    go:        () => tone(880, 0.5, { type: 'square', vol: 0.15 }),
+    // Calm start sounds: soft sine tones instead of sharp beeps
+    ready:     () => tone(440, 0.5, { type: 'sine', vol: 0.12 }),
+    go:        () => notes([523, 784], 0.12, { type: 'sine', vol: 0.14, dur: 0.45 }),
+    chime:     () => notes([659, 880], 0.15, { type: 'triangle', vol: 0.12, dur: 0.4 }),
+    skid:      () => noise(0.5, { vol: 0.25, f: 2500, to: 800, type: 'bandpass' }),
     click:     () => tone(700, 0.06, { type: 'square', vol: 0.1 }),
     nope:      () => notes([220, 180], 0.12, { type: 'square', vol: 0.12, dur: 0.15 }),
     pickup:    () => notes([660, 990], 0.08, { type: 'square', vol: 0.12, dur: 0.14 }),

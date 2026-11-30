@@ -65,6 +65,10 @@
   #track .dot { position: absolute; top: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 2px 0 rgba(0,0,0,.25); }
   #track .dot.me { width: 30px; height: 30px; margin: -15px 0 0 -15px; z-index: 2; }
   #track .flag { position: absolute; right: -30px; top: -16px; font-size: 32px; }
+  #track .dot.ghost { background: transparent !important; border: 0; box-shadow: none; font-size: 24px; line-height: 22px; text-align: center; width: 26px; height: 26px; margin: -13px 0 0 -13px; }
+  #place.timer { width: auto; min-width: 150px; padding: 0 18px; border-radius: 48px; font-size: 40px; }
+  .hudInfo { position: absolute; left: calc(20px + env(safe-area-inset-left)); top: 108px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+  .hudInfo span { font-size: 26px; font-weight: 900; background: rgba(0,0,0,.3); border: 3px solid #fff; border-radius: 24px; padding: 4px 14px; }
   .hudBtns { position: absolute; right: calc(20px + env(safe-area-inset-right)); top: 0; display: flex; gap: 12px; pointer-events: auto; }
 
   .pill {
@@ -114,16 +118,43 @@
 
   /* World map */
   #mapScreen { background: rgba(20,40,80,.55); }
-  #worldGrid { display: flex; gap: 22px; flex-wrap: wrap; justify-content: center; padding: 0 20px; }
+  #mapScreen { gap: 14px; padding-top: 40px; }
+  #worldGrid { display: grid; grid-template-columns: repeat(3, 190px); gap: 18px; justify-content: center; padding: 0 20px; }
   .worldCard {
-    position: relative; width: 210px; height: 260px; border-radius: 30px; border: 6px solid #fff;
+    position: relative; width: 190px; height: 196px; border-radius: 28px; border: 6px solid #fff;
     box-shadow: 0 10px 0 rgba(0,0,0,.3); overflow: hidden;
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
   }
   .worldCard:active { transform: translateY(6px); box-shadow: 0 4px 0 rgba(0,0,0,.3); }
-  .wEmoji { font-size: 96px; line-height: 1; filter: drop-shadow(0 4px 0 rgba(0,0,0,.2)); }
-  .wName { font-size: 34px; font-weight: 900; text-shadow: 0 3px 0 rgba(0,0,0,.35); }
-  .wBest { font-size: 40px; height: 44px; }
+  .wEmoji { font-size: 72px; line-height: 1; filter: drop-shadow(0 4px 0 rgba(0,0,0,.2)); }
+  .wName { font-size: 28px; font-weight: 900; text-shadow: 0 3px 0 rgba(0,0,0,.35); }
+  .wBest { font-size: 30px; height: 34px; }
+  #fuelRow { display: flex; align-items: center; gap: 4px; font-size: 30px; background: rgba(0,0,0,.25); border-radius: 30px; padding: 4px 18px; }
+  #fuelRow .used { filter: grayscale(1); opacity: .3; }
+  #fuelRow .fuelText { font-size: 24px; font-weight: 900; margin-left: 10px; }
+
+  /* Mode choice */
+  #modeScreen { background: rgba(20,40,80,.65); }
+  #modeTitle { font-size: 52px; }
+  .modeRow { display: flex; gap: 28px; }
+  .modeBtn {
+    width: 290px; padding: 22px 16px 26px; border-radius: 32px; border: 6px solid #fff; color: #fff;
+    box-shadow: 0 10px 0 rgba(0,0,0,.3); display: flex; flex-direction: column; align-items: center; gap: 6px;
+  }
+  .modeBtn:active { transform: translateY(6px); box-shadow: 0 4px 0 rgba(0,0,0,.3); }
+  .modeBtn .ic { font-size: 84px; line-height: 1; }
+  .modeBtn .t { font-size: 36px; font-weight: 900; }
+  .modeBtn .s { font-size: 20px; opacity: .9; }
+  #modeRace { background: #ff9f1c; }
+  #modeGhost { background: #7d5fd6; }
+
+  /* Sleep screen */
+  #sleepScreen { background: linear-gradient(#1b2350, #2c3a78); }
+  #sleepScreen .zz { font-size: 110px; line-height: 1; }
+  #sleepScreen .moon { position: absolute; top: 40px; right: 70px; font-size: 80px; }
+  #sleepScreen p { margin: 0; font-size: 30px; }
+  #sleepEarned { font-size: 40px !important; font-weight: 900; color: #ffd23f; }
+  #sleepParentBtn { position: absolute; right: calc(20px + env(safe-area-inset-right)); bottom: calc(16px + env(safe-area-inset-bottom)); }
   .locked .lock {
     position: absolute; inset: 0; background: rgba(30,30,40,.6);
     display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -133,18 +164,18 @@
   /* Garage */
   #garageScreen { background: linear-gradient(#5a6b80, #3b4656); justify-content: flex-start; padding-top: calc(96px + env(safe-area-inset-top)); gap: 14px; }
   #garageScroll { overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y; width: 100%; flex: 1; padding-bottom: 20px; }
-  #carGrid { display: grid; grid-template-columns: repeat(4, 210px); gap: 16px; justify-content: center; }
-  @media (max-width: 920px) { #carGrid { grid-template-columns: repeat(3, 210px); } }
-  @media (max-width: 690px) { #carGrid { grid-template-columns: repeat(2, 200px); } }
+  #carGrid { display: grid; grid-template-columns: repeat(5, 184px); gap: 12px; justify-content: center; }
+  @media (max-width: 990px) { #carGrid { grid-template-columns: repeat(4, 184px); } }
+  @media (max-width: 790px) { #carGrid { grid-template-columns: repeat(3, 184px); } }
   .carCard {
     position: relative; background: #fff; color: #333; border: 5px solid #fff; border-radius: 24px;
     padding: 6px 8px 10px; box-shadow: 0 6px 0 rgba(0,0,0,.3); overflow: hidden;
     display: flex; flex-direction: column; align-items: center;
   }
-  .carCard canvas { width: 190px; height: 114px; }
+  .carCard canvas { width: 170px; height: 102px; }
   .carCard.selected { border-color: #2fbf4a; background: #eaffea; }
   .carCard.selected::after { content: '✓'; position: absolute; top: 6px; right: 10px; color: #2fbf4a; font-size: 30px; font-weight: 900; }
-  .cName { font-size: 21px; font-weight: 900; margin-bottom: 4px; }
+  .cName { font-size: 19px; font-weight: 900; margin-bottom: 4px; }
   .stats { font-size: 20px; text-align: left; line-height: 1.35; color: #ff9f1c; }
   .stats .off { color: #ddd; }
   .carCard.locked canvas { filter: grayscale(1) brightness(.6); }
@@ -160,7 +191,7 @@
     background: #fff; color: #333; border-radius: 40px; padding: 24px 50px 32px;
     box-shadow: 0 14px 0 rgba(0,0,0,.25); display: flex; flex-direction: column; align-items: center; gap: 6px;
   }
-  #trophy { font-size: 120px; line-height: 1.1; animation: bounce 1s ease-in-out infinite; }
+  #trophy { font-size: 110px; line-height: 1.1; }
   #placeText { font-size: 60px; font-weight: 900; margin: 0; }
   #cheer { font-size: 28px; margin: 0; color: #666; }
   #earned { font-size: 44px; font-weight: 900; color: #f5b301; min-height: 10px; }
@@ -188,6 +219,17 @@
   .smallbtn { align-self: flex-start; font-size: 17px; font-weight: 700; padding: 10px 18px; border-radius: 12px; border: 0; background: #2f7de1; color: #fff; }
   .smallbtn.grey { background: #888; align-self: flex-end; }
   #backupMsg { font-weight: 700; min-height: 1em; }
+  .smallbtn.green { background: #2fa84f; }
+  .gateRow, .stepper { display: flex; align-items: center; gap: 10px; font-size: 22px; font-weight: 700; }
+  .gateRow input {
+    width: 110px; font-size: 22px; padding: 6px 10px; border: 2px solid #ccc; border-radius: 10px;
+    -webkit-user-select: text; user-select: text; touch-action: auto;
+  }
+  .stepper .smallbtn { width: 48px; font-size: 24px; padding: 6px 0; align-self: center; }
+  #racesVal { min-width: 36px; text-align: center; font-size: 26px; }
+  .check { display: flex; align-items: center; gap: 10px; font-size: 17px; }
+  .check input { width: 22px; height: 22px; }
+  #fuelLeft { font-size: 24px; color: #555; margin-top: 4px; }
 
   #rotate {
     position: fixed; inset: 0; background: #ffb703; display: none;
@@ -204,6 +246,7 @@
 
 <div id="hud" class="hidden">
   <div id="place">1e</div>
+  <div class="hudInfo"><span id="lapInfo" class="hidden"></span><span id="boxInfo" class="hidden"></span></div>
   <div id="track"><span class="flag">🏁</span></div>
   <div class="hudBtns">
     <button class="pill muteBtn">🔊</button>
@@ -235,22 +278,18 @@
     </div>
   </div>
   <h2>Kies een wereld</h2>
+  <div id="fuelRow"></div>
   <div id="worldGrid"></div>
   <button id="parentBtn" class="pill small">👪 Ouders</button>
 </div>
 
-<div id="parentScreen" class="screen hidden">
-  <div class="card parentCard scroll">
-    <h3>Voor ouders: back-up</h3>
-    <p>Bewaar deze code (bijvoorbeeld in Notities). Zo kan je de sterren, wagens en medailles later terugzetten, ook in de app op het beginscherm of op een andere iPad.</p>
-    <textarea id="backupOut" readonly rows="3"></textarea>
-    <button id="copyBtn" class="smallbtn">📋 Kopieer code</button>
-    <h3>Code terugzetten</h3>
-    <textarea id="backupIn" rows="3" placeholder="Plak hier een back-upcode"></textarea>
-    <button id="restoreBtn" class="smallbtn">↩️ Zet terug</button>
-    <p id="backupMsg"></p>
-    <button id="parentClose" class="smallbtn grey">Sluiten</button>
+<div id="modeScreen" class="screen hidden">
+  <h2 id="modeTitle"></h2>
+  <div class="modeRow">
+    <button id="modeRace" class="modeBtn"><span class="ic">🏁</span><span class="t">Race</span><span class="s">tegen 3 andere auto's</span></button>
+    <button id="modeGhost" class="modeBtn"><span class="ic">👻</span><span class="t">Schaduw</span><span class="s" id="ghostSub">tegen jezelf</span></button>
   </div>
+  <button id="modeBack" class="pill">⬅ Terug</button>
 </div>
 
 <div id="garageScreen" class="screen hidden">
@@ -268,22 +307,62 @@
   <div class="card">
     <div id="trophy">🏆</div>
     <p id="placeText">1e plaats!</p>
-    <p id="cheer">Je hebt gewonnen!</p>
+    <p id="cheer"></p>
     <div id="earned"></div>
     <div id="unlocks"></div>
+    <div id="fuelLeft"></div>
     <div class="row">
-      <button id="againBtn" class="bigbtn">🔄 Nog een keer</button>
-      <button id="mapBtn" class="bigbtn blue">🗺️ Kaart</button>
+      <button id="nextBtn" class="bigbtn blue">Verder ➜</button>
     </div>
+  </div>
+</div>
+
+<div id="sleepScreen" class="screen hidden">
+  <div class="moon">🌙</div>
+  <div class="zz">🛻💤</div>
+  <h2>De auto's gaan slapen</h2>
+  <p id="sleepEarned"></p>
+  <p>Alles is bewaard ✅</p>
+  <p>Tot de volgende keer! 👋</p>
+  <button id="sleepParentBtn" class="pill small">👪 Ouders</button>
+</div>
+
+<div id="parentScreen" class="screen hidden">
+  <div class="card parentCard scroll">
+    <div id="gate">
+      <h3>Voor ouders</h3>
+      <p>Los deze som op om verder te gaan:</p>
+      <div class="gateRow"><span id="gateQ"></span><input id="gateIn" type="number" inputmode="numeric" autocomplete="off"><button id="gateOk" class="smallbtn">OK</button></div>
+      <p id="gateMsg"></p>
+    </div>
+    <div id="parentContent" class="hidden">
+      <h3>Races per beurt</h3>
+      <label class="check"><input type="checkbox" id="limitOn"> Aantal races per beurt beperken</label>
+      <div class="stepper"><button id="racesMinus" class="smallbtn">−</button><span id="racesVal">8</span><span>races per beurt</span><button id="racesPlus" class="smallbtn">+</button></div>
+      <p id="turnStatus"></p>
+      <p>Na de laatste race gaan de auto's slapen. Een nieuwe beurt start je hier.</p>
+      <button id="newTurnBtn" class="smallbtn green">▶ Nieuwe beurt starten</button>
+      <h3>Back-up</h3>
+      <p>Bewaar deze code (bijvoorbeeld in Notities). Zo kan je de sterren, wagens, medailles en records later terugzetten, ook in de app op het beginscherm of op een andere iPad.</p>
+      <textarea id="backupOut" readonly rows="3"></textarea>
+      <button id="copyBtn" class="smallbtn">📋 Kopieer code</button>
+      <h3>Code terugzetten</h3>
+      <textarea id="backupIn" rows="3" placeholder="Plak hier een back-upcode"></textarea>
+      <button id="restoreBtn" class="smallbtn">↩️ Zet terug</button>
+      <p id="backupMsg"></p>
+    </div>
+    <button id="parentClose" class="smallbtn grey">Sluiten</button>
   </div>
 </div>
 
 <div id="rotate"><div class="phone">📱</div>Draai je iPad</div>
 
-<script src="js/util.js?v=4"></script>
-<script src="js/audio.js?v=4"></script>
-<script src="js/vehicles.js?v=4"></script>
-<script src="js/worlds.js?v=4"></script>
-<script src="js/game.js?v=4"></script>
+<script src="js/util.js?v=10"></script>
+<script src="js/audio.js?v=10"></script>
+<script src="js/vehicles.js?v=10"></script>
+<script src="js/worlds.js?v=10"></script>
+<script src="js/track.js?v=10"></script>
+<script src="js/game.js?v=10"></script>
+<script src="js/ui.js?v=10"></script>
 </body>
 </html>

@@ -13,70 +13,20 @@ addEventListener('resize', resize);
 resize();
 
 // ---------- Saved progress (stays on this iPad) ----------
+// Never rename this key: it holds Isaac's progress. Add new fields with defaults instead.
 const SAVE_KEY = 'isaacrace_v2';
-const save = { stars: 0, car: 'monster', colors: {}, best: {}, muted: false };
-try { const s = JSON.parse(localStorage.getItem(SAVE_KEY)); if (s) Object.assign(save, s); } catch (e) {}
+const save = { stars: 0, car: 'monster', colors: {}, best: {}, muted: false, times: {}, ghosts: {},
+  settings: { limitOn: true, races: 8 }, turn: null };
+try {
+  const s = JSON.parse(localStorage.getItem(SAVE_KEY));
+  if (s) { Object.assign(save, s); save.settings = { limitOn: true, races: 8, ...(s.settings || {}) }; }
+} catch (e) {}
+if (!save.turn) save.turn = { left: save.settings.races, earned: 0 };
 function persist() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) {} }
 Sound.setMuted(save.muted);
 const carColor = v => save.colors[v.id] || v.color;
 const unlocked = item => save.stars >= item.unlock;
-const STARS_FOR_PLACE = [3, 2, 1, 0];
-
-// ---------- Track ----------
-const START_X = 300, STEP = 4, X0 = -1000;
-let world = WORLDS[0];
-let FINISH_X = 20000, TRACK_END = 21000, N = 0, heights = null;
-let jumps = [], mudZones = [], pickups = [], decos = [];
-
-function buildTrack(wd) {
-  world = wd;
-  FINISH_X = wd.length; TRACK_END = FINISH_X + 1000;
-  const R = rng(wd.seed);
-  jumps = [];
-  for (let x = 2400; x < FINISH_X - 1600; x += wd.jump.every * (0.8 + R() * 0.4)) jumps.push(x);
-  mudZones = [];
-  if (wd.mud) {
-    for (let x = 1500; x < FINISH_X - 1200; x += 1300 + R() * 900) {
-      if (jumps.some(j => Math.abs(j - x) < 600)) continue;
-      mudZones.push({ x0: x, x1: x + 220 + R() * 200 });
-    }
-  }
-  N = Math.ceil((TRACK_END - X0 + 1000) / STEP);
-  heights = new Float32Array(N);
-  const hp = wd.hills, ph = [R() * 6, R() * 6, R() * 6, R() * 6], jp = wd.jump;
-  for (let i = 0; i < N; i++) {
-    const x = X0 + i * STEP, t = x - 600;
-    let h = hp.a1 * Math.sin(t / hp.l1 + ph[0]) + hp.a2 * Math.sin(t / hp.l2 + ph[1])
-          + hp.a3 * Math.sin(t / hp.l3 + ph[2]) + hp.a4 * Math.sin(t / hp.l4 + ph[3]);
-    h *= smooth((x - 500) / 1300) * smooth((FINISH_X - 150 - x) / 1300);
-    for (const jx of jumps) {
-      const d = x - jx;
-      if (d < -800 || d > 500) continue;
-      const sg = d < 0 ? jp.up : jp.down;
-      h += jp.h * Math.exp(-(d / sg) * (d / sg));
-    }
-    heights[i] = h;
-  }
-  decos = [];
-  for (let x = 100; x < TRACK_END + 600;) {
-    decos.push({ x, type: wd.decos[Math.floor(R() * wd.decos.length)], s: 0.7 + R() * 0.6, flip: R() < 0.5 });
-    x += 220 + R() * 520;
-  }
-  pickups = [];
-  for (let x = 2200; x < FINISH_X - 900; x += 2200 + R() * 900) {
-    let px = x;
-    if (jumps.some(j => Math.abs(j - px) < 350)) px += 450;
-    pickups.push({ x: px, taken: false });
-  }
-}
-function ground(x) {
-  let f = (x - X0) / STEP;
-  f = clamp(f, 0, N - 2);
-  const i = f | 0, r = f - i;
-  return heights[i] * (1 - r) + heights[i + 1] * r;
-}
-const slope = x => (ground(x + 3) - ground(x - 3)) / 6;
-const inMud = x => mudZones.some(z => x > z.x0 && x < z.x1);
+const STARS_FOR_PLACE = [3, 2, 1, 1]; // every finish earns something
 
 // ---------- Physics ----------
 const K = 60, C = 9, INERTIA = 1700, AIR_K = 7;
@@ -91,7 +41,7 @@ function makeCar(v, opts) {
     vx: 0, vy: 0, a: 0, w: 0, vt: 0, boost: 1, skill: opts.skill || 1,
     isPlayer: !!opts.isPlayer, aiTilt: opts.aiTilt || 0.4,
     wheels, grounded: 0, airT: 0, stuck: 0, flipShown: false,
-    finished: false, place: 0, turbo: 0, turboT: 0,
+    finished: false, place: 0, turbo: 0, turboT: 0, draft: false, spinT: 0, lastCorner: null, warned: null,
   };
 }
 
@@ -124,18 +74,23 @@ function stepCar(c, th, air, dt) {
   const vt = c.vx * tx + c.vy * ty;
   c.vt = vt;
   const mud = inMud(c.x);
-  const traction = c.st.traction * world.grip * (mud ? 0.8 : 1);
-  const vmax = c.st.vmax * c.skill * c.boost * (mud ? 0.42 + 0.06 * c.v.grip : 1);
+  const traction = c.st.traction * world.grip * (mud ? 0.8 : 1) * (world.asphalt && c.v.asphalt ? 1.1 : 1);
+  const vmax = c.st.vmax * c.skill * c.boost * (mud ? 0.42 + 0.06 * c.v.grip : 1)
+    * (world.asphalt ? 1 : c.st.offroad) * (c.draft ? 1.07 : 1);
   let aa = tq / INERTIA;
-  const tip = c.st.wheelie * world.gravity / 1500; // nose-lift per unit of push
+  // nose-lift per unit of push (much less right after being put back on the wheels)
+  if (c.graceT > 0) c.graceT -= dt;
+  const tip = c.st.wheelie * world.gravity / 1500 * (c.graceT > 0 ? 0.3 : 1);
+  if (c.spinT > 0) th = Math.min(th, 0); // spinning out: no gas for a moment
 
   if (grounded) {
     let acc;
     if (th > 0) {
-      acc = vt > vmax ? -(vt - vmax) * 3 : c.st.drive * c.skill * traction * (1 - vt / vmax);
+      const push = c.st.drive * c.skill * (c.draft ? 1.1 : 1);
+      acc = vt > vmax ? -(vt - vmax) * 3 : push * traction * (1 - vt / vmax);
       // Gas lifts the nose: too much on a steep hill and you go over!
       // (uses the engine's push, not the grip, so slippery snow can still tip you)
-      if (acc > 0) aa += c.st.drive * c.skill * Math.max(0, 1 - vt / vmax) * (0.35 + 0.65 * traction) * tip;
+      if (acc > 0) aa += push * Math.max(0, 1 - vt / vmax) * (0.35 + 0.65 * traction) * tip;
     } else if (th < 0) {
       acc = vt > 20 ? -2000 * traction : -1100 * traction * Math.max(0, 1 + vt / 250);
     } else {
@@ -164,9 +119,9 @@ function stepCar(c, th, air, dt) {
   // The body must not go through the ground
   ca = Math.cos(c.a); sa = Math.sin(c.a);
   let roofHit = false;
-  const corners = [[-c.hl, c.top], [c.hl, c.top], [-c.hl, -8], [c.hl, -8], [0, c.top + 4]];
-  for (let i = 0; i < corners.length; i++) {
-    const [lx, ly] = corners[i];
+  const box = [[-c.hl, c.top], [c.hl, c.top], [-c.hl, -8], [c.hl, -8], [0, c.top + 4]];
+  for (let i = 0; i < box.length; i++) {
+    const [lx, ly] = box[i];
     const wx = c.x + lx * ca - ly * sa, wy = c.y + lx * sa + ly * ca;
     const g = ground(wx);
     if (wy < g) {
@@ -181,6 +136,15 @@ function stepCar(c, th, air, dt) {
   if (c.x > TRACK_END) { c.x = TRACK_END; c.vx = Math.min(0, c.vx); }
 
   for (const wh of c.wheels) wh.spin += wh.gr ? vt * dt / wh.R : th * 14 * dt;
+
+  // Corners on the circuit: too fast = you spin and lose speed
+  if (c.spinT > 0) c.spinT -= dt;
+  const corner = corners.length ? cornerAt(c.x) : null;
+  if (corner && grounded && c.lastCorner !== corner && vt > corner.limit * 1.12) {
+    c.lastCorner = corner; c.spinT = 1.3;
+    c.vx *= 0.15; c.vy *= 0.15;
+    if (c.isPlayer) { popup('Te snel in de bocht! 🌀', c.x, c.y + 80, '#ffd23f'); Sound.skid(); }
+  }
 
   // Landing
   c.grounded = grounded;
@@ -204,7 +168,7 @@ function stepCar(c, th, air, dt) {
   }
   if (c.stuck > 2.2) {
     c.y = ground(c.x) + 90; c.a = Math.atan(slope(c.x));
-    c.vx = c.vy = c.w = 0; c.stuck = 0; c.flipShown = false; c.airT = 0;
+    c.vx = c.vy = c.w = 0; c.stuck = 0; c.flipShown = false; c.airT = 0; c.graceT = 1.5;
     if (c.isPlayer) spawnPoof(c.x, c.y);
   }
 }
@@ -222,75 +186,61 @@ function land(c, diff, tx, ty) {
 // Computer drivers use the same controls as Isaac: gas, brake, and tilt in the air
 function aiControl(c) {
   const sAng = Math.atan(slope(c.x));
+  if (corners.length && c.grounded) {
+    const inC = cornerAt(c.x);
+    if (inC) return { th: c.vt < inC.limit * 0.97 ? 1 : 0, air: 0 };
+    const next = corners.find(k => k.x0 > c.x);
+    if (next && c.vt > next.limit) {
+      const need = (c.vt * c.vt - next.limit * next.limit) / (2 * 1900) + 40;
+      if (next.x0 - c.x < need) return { th: -1, air: 0 };
+    }
+  }
   if (c.grounded) return { th: wrapAngle(c.a - sAng) > c.aiTilt ? 0 : 1, air: 0 };
   const target = Math.atan(slope(c.x + c.vx * 0.25));
   const d = wrapAngle(c.a - target);
   return { th: 1, air: d > 0.12 ? -1 : d < -0.12 ? 1 : 0 };
 }
 
-// ---------- Game state ----------
+// ---------- Race state ----------
 let cars = [], player = null, finishOrder = [];
-let state = 'title'; // title | map | garage | count | race | done
-let countT = 0, lastCount = 0, doneT = 0, goT = 0, lastResult = null;
+let state = 'title'; // title | map | garage | count | race | done | sleep
+let mode = 'race';   // race | ghost
+let countQueue = [], countStageT = 0, goT = 0, doneT = 0, lastResult = null;
+let raceTime = 0, rec = [], recT = 0, ghost = null, ghostCar = null;
+let boxes = 0, boxesTotal = 0, lap = 1;
 const cam = { x: 0, y: 0, zoom: 1 };
 let particles = [], confetti = [], popups = [], flakes = [];
 const input = { gas: false, brake: false };
+let currentWorld = 0;
 
-const $ = id => document.getElementById(id);
-const hud = $('hud'), placeEl = $('place'), trackEl = $('track'), countEl = $('count');
-const gasBtn = $('gas'), brakeBtn = $('brake'), turboBtn = $('turbo'), turboCount = $('turboCount');
-const screens = { title: $('startScreen'), map: $('mapScreen'), garage: $('garageScreen'), finish: $('finishScreen') };
-let dots = [];
-
-function showScreen(name) {
-  for (const k in screens) screens[k].classList.toggle('hidden', k !== name);
-  const inRace = name === null;
-  hud.classList.toggle('hidden', !inRace);
-  for (const b of [gasBtn, brakeBtn, turboBtn]) b.classList.toggle('hidden', !inRace);
-}
-
-function setupField(wi) {
+function setupField(wi, m) {
   buildTrack(WORLDS[wi]);
+  mode = m || 'race';
   const pv = VEHICLES.find(v => v.id === save.car) || VEHICLES[0];
   player = makeCar(pv, { x: START_X, isPlayer: true, color: carColor(pv) });
-  const rivals = world.rivals.filter(id => id !== pv.id).slice(0, 3);
-  const starts = [400, 350, 230];
-  const others = rivals.map((id, i) => {
-    const v = VEHICLES.find(x => x.id === id);
-    const skill = world.aiSpeed[i] / vehicleStats(v).vmax;
-    return makeCar(v, { x: starts[i], skill, aiTilt: [0.5, 0.42, 0.36][i] });
-  });
+  let others = [];
+  if (mode === 'race') {
+    const rivals = world.rivals.filter(id => id !== pv.id).slice(0, 3);
+    const starts = [400, 350, 230];
+    others = rivals.map((id, i) => {
+      const v = VEHICLES.find(x => x.id === id);
+      const st = vehicleStats(v);
+      const skill = world.aiSpeed[i] / (st.vmax * (world.asphalt ? 1 : st.offroad));
+      return makeCar(v, { x: starts[i], skill, aiTilt: [0.5, 0.42, 0.36][i] });
+    });
+  }
   cars = [...others, player];
   finishOrder = []; particles = []; confetti = []; popups = [];
-  for (const p of pickups) p.taken = false;
+  raceTime = 0; rec = []; recT = 0; lap = 1;
+  ghost = mode === 'ghost' ? save.ghosts[world.id] || null : null;
+  ghostCar = null;
+  if (ghost) {
+    const gv = VEHICLES.find(v => v.id === ghost.car) || VEHICLES[0];
+    ghostCar = { v: gv, color: ghost.color, x: START_X, y: 0, a: 0, wheels: gv.wheels.map(w => ({ ...w, ext: w.rest * 0.6, spin: 0 })) };
+  }
+  boxes = 0; boxesTotal = pickups.filter(p => p.type === 'box').length;
   cam.x = player.x; cam.y = player.y; cam.zoom = 1;
   flakes = world.snow ? Array.from({ length: 90 }, () => ({ x: Math.random(), y: Math.random(), r: 1.5 + Math.random() * 3, s: 0.05 + Math.random() * 0.08 })) : [];
-  trackEl.querySelectorAll('.dot').forEach(d => d.remove());
-  dots = cars.map(c => {
-    const d = document.createElement('div');
-    d.className = 'dot' + (c.isPlayer ? ' me' : '');
-    d.style.background = c.color;
-    trackEl.appendChild(d);
-    return d;
-  });
-}
-
-let currentWorld = 0;
-function startRace(wi) {
-  currentWorld = wi;
-  setupField(wi);
-  input.gas = input.brake = false;
-  gasBtn.classList.remove('pressed'); brakeBtn.classList.remove('pressed');
-  state = 'count'; countT = 3; lastCount = 0;
-  showScreen(null);
-  countEl.classList.remove('hidden');
-  updateTurboBtn();
-  Sound.engineStart();
-}
-
-function showCount(txt, color) {
-  countEl.textContent = txt; countEl.style.color = color;
-  countEl.classList.remove('pop'); void countEl.offsetWidth; countEl.classList.add('pop');
 }
 
 function ranking() {
@@ -302,53 +252,48 @@ function ranking() {
   });
 }
 
-function updateTurboBtn() {
-  turboCount.textContent = player.turbo;
-  turboBtn.classList.toggle('empty', player.turbo === 0);
-  turboBtn.classList.toggle('active', player.turboT > 0);
-}
-
 function useTurbo() {
   if (state !== 'race' || player.finished || player.turbo <= 0 || player.turboT > 0) return;
   player.turbo--; player.turboT = TURBO_TIME;
   Sound.turbo(); updateTurboBtn();
 }
 
-function playerFinished(place) {
-  state = 'done'; doneT = 1.8;
-  const before = save.stars;
-  const earned = STARS_FOR_PLACE[place - 1];
-  save.stars += earned;
-  const best = save.best[world.id];
-  if (!best || place < best) save.best[world.id] = place;
-  persist();
-  const unlocks = [...VEHICLES, ...WORLDS].filter(x => x.unlock > before && x.unlock <= save.stars).map(x => x.emoji + ' ' + x.name);
-  lastResult = { place, earned, unlocks };
-  Sound.fanfare(place);
-  if (place === 1) burstConfetti();
+// Ghost: position of the best run at time t
+function ghostAt(t) {
+  const d = ghost.d, n = d.length / 3, f = t / 0.1;
+  const i = Math.min(n - 2, Math.floor(f)), r = clamp(f - i, 0, 1);
+  if (i < 0) return { x: d[0], y: d[1], a: d[2] / 100 };
+  const k = i * 3;
+  return { x: d[k] + (d[k + 3] - d[k]) * r, y: d[k + 1] + (d[k + 4] - d[k + 1]) * r, a: (d[k + 2] + (d[k + 5] - d[k + 2]) * r) / 100 };
 }
 
-const PLACE_STYLE = ['#f5b301', '#a7b4c2', '#d0844a', '#4f8fe8'];
-const FINISH_TEXT = [
-  ['🏆', '1e plaats!', 'Super Isaac, je hebt gewonnen!'],
-  ['🥈', '2e plaats!', 'Bijna! Nog een keer?'],
-  ['🥉', '3e plaats!', 'Goed gereden!'],
-  ['🏅', '4e plaats', 'Probeer het nog eens!'],
-];
-function showFinish() {
-  const r = lastResult, t = FINISH_TEXT[r.place - 1];
-  $('trophy').textContent = t[0];
-  $('placeText').textContent = t[1];
-  $('cheer').textContent = t[2];
-  $('earned').textContent = r.earned ? '+' + r.earned + ' ⭐' : '';
-  const ul = $('unlocks');
-  ul.innerHTML = '';
-  if (r.unlocks.length) {
-    ul.innerHTML = '<b>Nieuw vrijgespeeld!</b><br>' + r.unlocks.join('<br>');
-    setTimeout(() => Sound.unlock(), 600);
+function finishPlayer(place) {
+  state = 'done'; doneT = 1.8;
+  const before = save.stars;
+  let earned, record = false, firstTime = false;
+  if (mode === 'ghost') {
+    const best = save.times[world.id];
+    firstTime = !best;
+    record = !best || raceTime < best;
+    earned = record ? 2 : 1;
+    if (record) {
+      save.times[world.id] = raceTime;
+      save.ghosts[world.id] = { car: player.v.id, color: player.color, d: rec };
+    }
+  } else {
+    earned = STARS_FOR_PLACE[place - 1];
+    const best = save.best[world.id];
+    if (!best || place < best) save.best[world.id] = place;
   }
-  showScreen('finish');
-  Sound.engineStop();
+  const bonus = boxesTotal > 0 && boxes === boxesTotal ? 1 : 0;
+  earned += bonus;
+  save.stars += earned;
+  save.turn.earned += earned;
+  persist();
+  const unlocks = [...VEHICLES, ...WORLDS].filter(x => x.unlock > before && x.unlock <= save.stars).map(x => x.emoji + ' ' + x.name);
+  lastResult = { place, earned, bonus, unlocks, record, firstTime, time: raceTime, best: save.times[world.id] };
+  Sound.fanfare(mode === 'ghost' ? (record ? 1 : 2) : place);
+  if ((mode === 'race' && place === 1) || record) burstConfetti();
 }
 
 // ---------- Update ----------
@@ -356,19 +301,22 @@ const PHYS_DT = 1 / 120;
 let acc = 0;
 function update(dt) {
   if (state === 'count') {
-    countT -= dt;
-    const n = Math.ceil(countT);
-    if (n !== lastCount && n > 0) { lastCount = n; showCount(String(n), ['#e5413a', '#ff9f1c', '#ffd23f'][3 - n] || '#fff'); Sound.beep(); }
-    if (countT <= 0) { state = 'race'; goT = 0.8; showCount('GO!', '#2fbf4a'); Sound.go(); }
+    countStageT -= dt;
+    if (countStageT <= 0) nextCountStage();
   }
   if (goT > 0) { goT -= dt; if (goT <= 0) countEl.classList.add('hidden'); }
 
   const racing = state === 'race' || state === 'done';
   let th = 0;
   if (state === 'race' && !player.finished) th = input.gas ? 1 : input.brake ? -1 : 0;
+  if (state === 'race' && !player.finished) raceTime += dt;
 
-  // A little help for computer cars that fall far behind
+  // A little help for computer cars that fall far behind; slipstream for Isaac
   for (const c of cars) if (!c.isPlayer) c.boost = clamp(1 - (c.x - player.x) / 6000, 0.97, 1.06);
+  const wasDraft = player.draft;
+  player.draft = mode === 'race' && player.grounded > 0 && th > 0 &&
+    cars.some(c => !c.isPlayer && c.x - player.x > 40 && c.x - player.x < 260 && Math.abs(c.y - player.y) < 80);
+  if (player.draft && !wasDraft && !player.draftShown) { player.draftShown = true; popup('Slipstream! 💨', player.x, player.y + 90, '#bfe9ff'); }
 
   acc += dt;
   while (acc >= PHYS_DT) {
@@ -379,27 +327,49 @@ function update(dt) {
       else stepCar(c, 0, 0, PHYS_DT);
       if (racing && !c.finished && c.x >= FINISH_X) {
         c.finished = true; finishOrder.push(c); c.place = finishOrder.length;
-        if (c.isPlayer) playerFinished(c.place);
+        if (c.isPlayer) finishPlayer(c.place);
       }
     }
   }
   if (state === 'done' && doneT > 0) { doneT -= dt; if (doneT <= 0) showFinish(); }
 
-  // Turbo pickups
+  // Record the run for the shadow
+  if (state === 'race' && !player.finished) {
+    recT += dt;
+    while (recT >= 0.1) { recT -= 0.1; rec.push(Math.round(player.x), Math.round(player.y), Math.round(player.a * 100)); }
+  }
+  if (ghostCar) { const p = ghostAt(state === 'count' ? 0 : raceTime); ghostCar.x = p.x; ghostCar.y = p.y; ghostCar.a = p.a; }
+
+  // Laps
+  if (laps > 1 && racing && !player.finished) {
+    const l = clamp(Math.floor((player.x - START_X) / lapLen) + 1, 1, laps);
+    if (l !== lap) { lap = l; popup(l === laps ? 'Laatste ronde! 🔔' : 'Ronde ' + l, player.x, player.y + 110, '#ffffff'); Sound.chime(); }
+  }
+  // Warn before a corner
+  if (corners.length && racing) {
+    const next = corners.find(k => k.x0 > player.x);
+    if (next && next.x0 - player.x < 520 && player.warned !== next && player.vt > next.limit) {
+      player.warned = next; popup('Bocht! Rem! ⚠️', player.x + 200, player.y + 120, '#ff5a4f');
+    }
+  }
+
+  // Pickups (turbo bottles and parcels)
   if (racing) {
     for (const p of pickups) {
       if (p.taken) continue;
-      if (Math.abs(p.x - player.x) < 70 && Math.abs(ground(p.x) + 55 - player.y) < 110) {
+      if (Math.abs(p.x - player.x) < 70 && Math.abs(ground(p.x) + p.h - player.y) < 110) {
         p.taken = true;
-        if (player.turbo < 3) player.turbo++;
-        popup('+🔥', p.x, ground(p.x) + 120, '#ff9f1c');
-        Sound.pickup(); updateTurboBtn();
+        if (p.type === 'box') { boxes++; popup('📦 ' + boxes + '/' + boxesTotal, p.x, ground(p.x) + p.h + 60, '#ffe9a0'); Sound.pickup(); }
+        else {
+          if (player.turbo < 3) player.turbo++;
+          popup('+🔥', p.x, ground(p.x) + 120, '#ff9f1c'); Sound.pickup(); updateTurboBtn();
+        }
       }
     }
   }
   if (turboBtn.classList.contains('active') !== player.turboT > 0) updateTurboBtn();
 
-  // Particles: dust and turbo flames
+  // Particles: dust, turbo flames, slipstream lines
   const ca = Math.cos(player.a), sa = Math.sin(player.a);
   if (player.grounded && th > 0 && player.vt > 120 && Math.random() < 0.8) {
     const bx = player.x - player.v.wheels[0].R - 30 * ca;
@@ -412,10 +382,13 @@ function update(dt) {
         life: 0.5, r: 6 + Math.random() * 8, c: Math.random() < 0.5 ? '255,160,30' : '255,220,60', a: 1 });
     }
   }
+  if (player.draft && Math.random() < 0.5) {
+    particles.push({ x: player.x + 40, y: player.y + (Math.random() - 0.3) * 50, vx: -500, vy: 0, life: 0.4, r: 2, c: '255,255,255', a: 0.8 });
+  }
   for (const p of particles) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy -= 60 * dt; p.life -= dt * 1.4; p.r += dt * 18; }
   particles = particles.filter(p => p.life > 0);
   for (const p of popups) p.t += dt;
-  popups = popups.filter(p => p.t < 1.4);
+  popups = popups.filter(p => p.t < 1.6);
   for (const p of confetti) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 300 * dt; p.rot += p.vr * dt; }
   confetti = confetti.filter(p => p.y < H + 40);
   for (const f of flakes) { f.y += f.s * dt; f.x += Math.sin(f.y * 20) * 0.0005 - player.vx * 0.00002; if (f.y > 1) f.y -= 1; f.x = (f.x % 1 + 1) % 1; }
@@ -427,14 +400,7 @@ function update(dt) {
   const zt = clamp(1 - (player.y - ground(player.x) - 120) / 1400, 0.7, 1);
   cam.zoom += (zt - cam.zoom) * Math.min(1, dt * 2);
 
-  // HUD
-  if (state === 'count' || racing) {
-    const myPlace = player.finished ? player.place : ranking().indexOf(player) + 1;
-    const txt = myPlace + 'e';
-    if (placeEl.textContent !== txt) { placeEl.textContent = txt; placeEl.style.background = PLACE_STYLE[myPlace - 1]; }
-    cars.forEach((c, i) => { dots[i].style.left = (clamp((c.x - START_X) / (FINISH_X - START_X), 0, 1) * 100) + '%'; });
-    Sound.engine(player.vt, th, player.turboT > 0);
-  }
+  if (state === 'count' || racing) { updateHud(); Sound.engine(player.vt, th, player.turboT > 0); }
 }
 
 function popup(text, x, y, color) { popups.push({ text, x, y, color, t: 0 }); }
@@ -446,105 +412,18 @@ function spawnPoof(x, y) {
 }
 function burstConfetti() {
   const cols = ['#e63b2e', '#ffc21a', '#2fbf4a', '#2f7de1', '#ff6fb5', '#fff'];
-  for (let i = 0; i < 160; i++) {
-    confetti.push({ x: W / 2 + (Math.random() - 0.5) * 200, y: H * 0.35, vx: (Math.random() - 0.5) * 900, vy: -300 - Math.random() * 600,
-      rot: Math.random() * 6, vr: (Math.random() - 0.5) * 12, c: cols[i % cols.length], s: 8 + Math.random() * 8 });
+  for (let i = 0; i < 120; i++) {
+    confetti.push({ x: W / 2 + (Math.random() - 0.5) * 200, y: H * 0.35, vx: (Math.random() - 0.5) * 800, vy: -300 - Math.random() * 500,
+      rot: Math.random() * 6, vr: (Math.random() - 0.5) * 10, c: cols[i % cols.length], s: 8 + Math.random() * 8 });
   }
 }
 
 // ---------- Drawing ----------
-let S = 1;
-const sx = x => (x - cam.x) * S + W * 0.38;
-const sy = y => H * 0.6 - (y - cam.y) * S;
-const worldX = px => cam.x + (px - W * 0.38) / S;
-
-function groundPath() {
-  ctx.beginPath();
-  for (let px = -10; px <= W + 10; px += 6) {
-    const y = sy(ground(worldX(px)));
-    px === -10 ? ctx.moveTo(px, y) : ctx.lineTo(px, y);
-  }
-}
-function drawGround() {
-  groundPath();
-  ctx.lineTo(W + 10, H + 10); ctx.lineTo(-10, H + 10); ctx.closePath();
-  const g = ctx.createLinearGradient(0, H * 0.4, 0, H);
-  g.addColorStop(0, world.ground[0]); g.addColorStop(1, world.ground[1]);
-  ctx.fillStyle = g; ctx.fill();
-  groundPath();
-  ctx.strokeStyle = world.edge; ctx.lineWidth = 9 * S; ctx.stroke();
-  ctx.strokeStyle = world.edgeHi; ctx.lineWidth = 3 * S; ctx.stroke();
-}
-
-function drawMud() {
-  const x0 = worldX(-50), x1 = worldX(W + 50);
-  for (const z of mudZones) {
-    if (z.x1 < x0 || z.x0 > x1) continue;
-    ctx.fillStyle = '#2e1a08';
-    ctx.beginPath();
-    for (let x = z.x0; x <= z.x1; x += 8) ctx.lineTo(sx(x), sy(ground(x)) - 13 * S * Math.sin(Math.PI * (x - z.x0) / (z.x1 - z.x0)));
-    for (let x = z.x1; x >= z.x0; x -= 8) ctx.lineTo(sx(x), sy(ground(x)) + 16 * S);
-    ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = '#b58650'; ctx.lineWidth = 4 * S;
-    ctx.beginPath();
-    for (let x = z.x0 + 20; x <= z.x1 - 20; x += 8) ctx.lineTo(sx(x), sy(ground(x)) - 11 * S * Math.sin(Math.PI * (x - z.x0) / (z.x1 - z.x0)));
-    ctx.stroke();
-    ctx.fillStyle = '#a77b46';
-    for (let x = z.x0 + 30; x < z.x1 - 20; x += 41) {
-      ctx.beginPath(); ctx.arc(sx(x), sy(ground(x)) - 6 * S, (4 + (x % 4)) * S, 0, Math.PI * 2); ctx.fill();
-    }
-  }
-}
-
-function drawDecos() {
-  const x0 = worldX(-150), x1 = worldX(W + 150);
-  for (const d of decos) {
-    if (d.x < x0 || d.x > x1) continue;
-    ctx.save();
-    ctx.translate(sx(d.x), sy(ground(d.x)) + 6 * S);
-    ctx.scale(S * d.s * (d.flip ? -1 : 1), S * d.s);
-    DECO[d.type]();
-    ctx.restore();
-  }
-}
-
-function drawPickups() {
-  const t = performance.now() / 1000;
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  for (const p of pickups) {
-    if (p.taken || Math.abs(p.x - cam.x) > W / S) continue;
-    const x = sx(p.x), y = sy(ground(p.x) + 55 + Math.sin(t * 3 + p.x) * 8);
-    const r = 26 * S;
-    const g = ctx.createRadialGradient(x, y, r * 0.2, x, y, r * 1.6);
-    g.addColorStop(0, 'rgba(255,200,60,.9)'); g.addColorStop(1, 'rgba(255,140,0,0)');
-    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r * 1.6, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#ff7a1a'; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = '#fff'; ctx.lineWidth = 3 * S; ctx.stroke();
-    ctx.font = `${26 * S}px sans-serif`; ctx.fillText('🔥', x, y + 2 * S);
-  }
-  ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
-}
-
-function drawFinish() {
-  if (Math.abs(FINISH_X - cam.x) > W / S + 400) return;
-  const gy = sy(ground(FINISH_X));
-  const xl = sx(FINISH_X - 10), xr = sx(FINISH_X + 10), top = gy - 230 * S;
-  ctx.fillStyle = '#555';
-  ctx.fillRect(xl - 70 * S, top, 10 * S, 230 * S);
-  ctx.fillRect(xr + 60 * S, top, 10 * S, 230 * S);
-  const bx = xl - 70 * S, bw = (xr + 70 * S) - bx, bh = 44 * S, cells = 10, cw = bw / cells;
-  for (let i = 0; i < cells; i++) for (let j = 0; j < 2; j++) {
-    ctx.fillStyle = (i + j) % 2 ? '#222' : '#fff';
-    ctx.fillRect(bx + i * cw, top + j * bh / 2, cw + 1, bh / 2 + 1);
-  }
-  ctx.strokeStyle = '#222'; ctx.lineWidth = 3 * S; ctx.strokeRect(bx, top, bw, bh);
-  ctx.fillStyle = '#fff'; ctx.fillRect(xl, gy - 3 * S, xr - xl, 8 * S);
-}
-
-function drawCar(c) {
+function drawCar(c, alpha) {
   ctx.save();
+  if (alpha) ctx.globalAlpha = alpha;
   ctx.translate(sx(c.x), sy(c.y));
-  ctx.rotate(-c.a);
+  ctx.rotate(-c.a + (c.spinT > 0 ? Math.sin(c.spinT * 22) * 0.25 * c.spinT : 0));
   ctx.scale(S, S);
   drawVehicleLocal(ctx, c);
   ctx.restore();
@@ -552,17 +431,17 @@ function drawCar(c) {
 function drawShadow(c) {
   const g = ground(c.x), h = c.y - g;
   const a = clamp(0.25 - h / 1200, 0.05, 0.25);
-  ctx.fillStyle = `rgba(60,40,20,${a})`;
+  ctx.fillStyle = `rgba(30,20,10,${a})`;
   ctx.beginPath(); ctx.ellipse(sx(c.x), sy(g) + 2 * S, 70 * S, 8 * S, 0, 0, Math.PI * 2); ctx.fill();
 }
 function drawPopups() {
   ctx.textAlign = 'center';
   for (const p of popups) {
-    const a = clamp(1.4 - p.t, 0, 1);
-    const size = 34 * S * (p.t < 0.15 ? 0.6 + p.t / 0.15 * 0.4 : 1);
+    const a = clamp(1.6 - p.t, 0, 1);
+    const size = 32 * S * (p.t < 0.15 ? 0.6 + p.t / 0.15 * 0.4 : 1);
     ctx.font = `900 ${size}px "Arial Rounded MT Bold", "Avenir Next", sans-serif`;
     ctx.globalAlpha = a;
-    const x = sx(p.x), y = sy(p.y) - p.t * 60 * S;
+    const x = sx(p.x), y = sy(p.y) - p.t * 50 * S;
     ctx.lineWidth = 6 * S; ctx.strokeStyle = 'rgba(0,0,0,.45)'; ctx.strokeText(p.text, x, y);
     ctx.fillStyle = p.color; ctx.fillText(p.text, x, y);
   }
@@ -576,15 +455,18 @@ function render() {
   drawDecos();
   drawGround();
   drawMud();
+  drawTunnelsBack();
   drawPickups();
-  drawFinish();
+  drawFlags();
   for (const c of cars) drawShadow(c);
+  if (ghostCar && (state === 'count' || state === 'race' || state === 'done')) drawCar(ghostCar, 0.4);
   for (const c of cars) if (!c.isPlayer) drawCar(c);
   for (const p of particles) {
     ctx.fillStyle = `rgba(${p.c},${clamp(p.life, 0, 1) * p.a})`;
     ctx.beginPath(); ctx.arc(sx(p.x), sy(p.y), p.r * S, 0, Math.PI * 2); ctx.fill();
   }
   drawCar(player);
+  drawTunnelsFront();
   drawPopups();
   ctx.fillStyle = 'rgba(255,255,255,.9)';
   for (const f of flakes) { ctx.beginPath(); ctx.arc(f.x * W, f.y * H, f.r, 0, Math.PI * 2); ctx.fill(); }
@@ -593,80 +475,6 @@ function render() {
     ctx.fillStyle = p.c; ctx.fillRect(-p.s / 2, -p.s / 4, p.s, p.s / 2); ctx.restore();
   }
 }
-
-// ---------- Map & garage ----------
-function updateStarCounts() { document.querySelectorAll('.starCount').forEach(e => { e.textContent = save.stars; }); }
-const MEDAL = ['🥇', '🥈', '🥉', '🏅'];
-
-function renderMap() {
-  updateStarCounts();
-  const grid = $('worldGrid');
-  grid.innerHTML = '';
-  WORLDS.forEach((wd, i) => {
-    const open = unlocked(wd);
-    const card = document.createElement('button');
-    card.className = 'worldCard' + (open ? '' : ' locked');
-    card.style.background = wd.card;
-    const best = save.best[wd.id];
-    card.innerHTML = `<div class="wEmoji">${wd.emoji}</div><div class="wName">${wd.name}</div>` +
-      (open ? `<div class="wBest">${best ? MEDAL[best - 1] : ''}</div>` : `<div class="lock">🔒<br>⭐ ${wd.unlock}</div>`);
-    card.addEventListener('click', () => {
-      if (!open) { Sound.nope(); shake(card); return; }
-      Sound.click(); startRace(i);
-    });
-    grid.appendChild(card);
-  });
-}
-
-function shake(el) { el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake'); }
-
-function renderGarage() {
-  updateStarCounts();
-  const grid = $('carGrid');
-  grid.innerHTML = '';
-  for (const v of VEHICLES) {
-    const open = unlocked(v);
-    const card = document.createElement('button');
-    card.className = 'carCard' + (open ? '' : ' locked') + (save.car === v.id ? ' selected' : '');
-    const dotsHtml = n => '●'.repeat(n) + '<span class="off">' + '●'.repeat(5 - n) + '</span>';
-    card.innerHTML = `<canvas width="${200 * DPR}" height="${120 * DPR}"></canvas>
-      <div class="cName">${v.name}</div>
-      <div class="stats"><div>⚡ ${dotsHtml(v.speed)}</div><div>🛞 ${dotsHtml(v.grip)}</div><div>⚖️ ${dotsHtml(v.stab)}</div></div>
-      ${open ? '' : `<div class="lock">🔒 ⭐ ${v.unlock}</div>`}`;
-    drawPreview(card.querySelector('canvas'), v);
-    card.addEventListener('click', () => {
-      if (!open) { Sound.nope(); shake(card); return; }
-      Sound.click(); save.car = v.id; persist(); renderGarage();
-    });
-    grid.appendChild(card);
-  }
-  const row = $('colorRow');
-  row.innerHTML = '';
-  const cur = VEHICLES.find(v => v.id === save.car);
-  for (const col of PAINT) {
-    const b = document.createElement('button');
-    b.className = 'swatch' + (carColor(cur) === col ? ' on' : '');
-    b.style.background = col;
-    b.addEventListener('click', () => { Sound.click(); save.colors[cur.id] = col; persist(); renderGarage(); });
-    row.appendChild(b);
-  }
-}
-
-function drawPreview(canvas, v) {
-  const g = canvas.getContext('2d');
-  g.setTransform(DPR * 0.85, 0, 0, DPR * 0.85, 100 * DPR, 68 * DPR);
-  drawVehicleLocal(g, { v, color: carColor(v), wheels: v.wheels.map(w => ({ ...w, ext: w.rest * 0.55, spin: 0 })) });
-}
-
-function openMap() {
-  state = 'map';
-  Sound.engineStop();
-  setupField(0);
-  renderMap();
-  showScreen('map');
-  countEl.classList.add('hidden');
-}
-function openGarage() { state = 'garage'; renderGarage(); showScreen('garage'); }
 
 // ---------- Loop ----------
 const portrait = matchMedia('(orientation: portrait) and (max-width: 1100px)');
@@ -678,95 +486,3 @@ function frame(now) {
   render();
   requestAnimationFrame(frame);
 }
-
-// ---------- Input ----------
-function bindPedal(el, key) {
-  const pointers = new Set();
-  const set = () => { input[key] = pointers.size > 0; el.classList.toggle('pressed', input[key]); };
-  el.addEventListener('pointerdown', e => { e.preventDefault(); pointers.add(e.pointerId); set(); });
-  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(ev, e => { pointers.delete(e.pointerId); set(); });
-  el.addEventListener('contextmenu', e => e.preventDefault());
-}
-bindPedal(gasBtn, 'gas');
-bindPedal(brakeBtn, 'brake');
-turboBtn.addEventListener('pointerdown', e => { e.preventDefault(); useTurbo(); });
-
-const KEYS = { ArrowRight: 'gas', ArrowUp: 'gas', KeyD: 'gas', ArrowLeft: 'brake', ArrowDown: 'brake', KeyA: 'brake' };
-addEventListener('keydown', e => {
-  if (e.target.tagName === 'TEXTAREA') return;
-  if (KEYS[e.code]) { input[KEYS[e.code]] = true; e.preventDefault(); }
-  if (e.code === 'Space') { useTurbo(); e.preventDefault(); }
-});
-addEventListener('keyup', e => { if (KEYS[e.code]) input[KEYS[e.code]] = false; });
-addEventListener('blur', () => { input.gas = input.brake = false; });
-
-function goFullscreen() {
-  const el = document.documentElement;
-  try {
-    const p = (el.requestFullscreen || el.webkitRequestFullscreen || (() => {})).call(el);
-    if (p && p.catch) p.catch(() => {});
-  } catch (e) {}
-}
-function updateMuteBtns() { document.querySelectorAll('.muteBtn').forEach(b => { b.textContent = save.muted ? '🔇' : '🔊'; }); }
-document.querySelectorAll('.muteBtn').forEach(b => b.addEventListener('click', () => {
-  save.muted = !save.muted; persist(); Sound.setMuted(save.muted); updateMuteBtns();
-}));
-updateMuteBtns();
-
-$('startBtn').addEventListener('click', () => { Sound.init(); Sound.click(); goFullscreen(); openMap(); });
-$('againBtn').addEventListener('click', () => { Sound.click(); startRace(currentWorld); });
-$('mapBtn').addEventListener('click', () => { Sound.click(); openMap(); });
-$('homeBtn').addEventListener('click', () => { Sound.click(); openMap(); });
-$('garageBtn').addEventListener('click', () => { Sound.click(); openGarage(); });
-$('garageBack').addEventListener('click', () => { Sound.click(); openMap(); });
-
-// ---------- Backup code (parents) ----------
-const BACKUP_PREFIX = 'ISAAC1-';
-function makeBackupCode() {
-  const data = { stars: save.stars, car: save.car, colors: save.colors, best: save.best };
-  return BACKUP_PREFIX + btoa(unescape(encodeURIComponent(JSON.stringify(data))));
-}
-function readBackupCode(code) {
-  code = code.replace(/\s+/g, '');
-  if (!code.startsWith(BACKUP_PREFIX)) throw new Error('prefix');
-  const d = JSON.parse(decodeURIComponent(escape(atob(code.slice(BACKUP_PREFIX.length)))));
-  if (typeof d.stars !== 'number' || d.stars < 0 || !isFinite(d.stars)) throw new Error('stars');
-  return {
-    stars: Math.floor(d.stars),
-    car: VEHICLES.some(v => v.id === d.car) ? d.car : 'monster',
-    colors: d.colors && typeof d.colors === 'object' ? d.colors : {},
-    best: d.best && typeof d.best === 'object' ? d.best : {},
-  };
-}
-const parentScreen = $('parentScreen'), backupMsg = $('backupMsg');
-$('parentBtn').addEventListener('click', () => {
-  Sound.click();
-  $('backupOut').value = makeBackupCode();
-  $('backupIn').value = ''; backupMsg.textContent = '';
-  parentScreen.classList.remove('hidden');
-});
-$('parentClose').addEventListener('click', () => { parentScreen.classList.add('hidden'); renderMap(); });
-$('copyBtn').addEventListener('click', async () => {
-  const out = $('backupOut');
-  try { await navigator.clipboard.writeText(out.value); backupMsg.textContent = '✅ Gekopieerd! Plak de code ergens waar je ze bewaart.'; }
-  catch (e) { out.focus(); out.select(); backupMsg.textContent = 'Kopiëren lukte niet automatisch: de code is geselecteerd, kies "Kopieer".'; }
-  backupMsg.style.color = '#2a8a3a';
-});
-$('restoreBtn').addEventListener('click', () => {
-  try {
-    const d = readBackupCode($('backupIn').value);
-    Object.assign(save, d); persist();
-    $('backupOut').value = makeBackupCode();
-    backupMsg.textContent = `✅ Teruggezet: ${d.stars} ⭐`; backupMsg.style.color = '#2a8a3a';
-    updateStarCounts();
-  } catch (e) {
-    backupMsg.textContent = '❌ Deze code klopt niet. Kijk of je de hele code hebt geplakt.'; backupMsg.style.color = '#c0392b';
-  }
-});
-// Wake up audio on any tap (iOS needs a touch before sound can play)
-addEventListener('pointerdown', () => Sound.init(), { once: false, passive: true });
-document.addEventListener('gesturestart', e => e.preventDefault());
-document.addEventListener('touchmove', e => { if (!e.target.closest('.scroll')) e.preventDefault(); }, { passive: false });
-
-setupField(0);
-requestAnimationFrame(frame);

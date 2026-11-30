@@ -42,6 +42,25 @@ const WORLDS = [
     ground: ['#b9bcc8', '#7d8091'], edge: '#5f6273', edgeHi: '#dfe2ea', dust: '200,200,210',
     decos: ['moonrock', 'crater', 'moonrock', 'flag', 'antenna'], card: 'linear-gradient(#0b0c2a, #2c2d5c 55%, #b9bcc8)',
   },
+  {
+    // Flat city: ramps, roof decks, speed bumps, a tunnel and parcels to collect
+    id: 'city', name: 'Stad', emoji: '🏙️', unlock: 18, seed: 57, length: 21000, kind: 'city',
+    gravity: 1500, grip: 1, asphalt: true, road: true,
+    hills: { a1: 20, l1: 700, a2: 8, l2: 260, a3: 0, l3: 100, a4: 0, l4: 1000 },
+    rivals: ['police', 'fire', 'jeep', 'race'], aiSpeed: [630, 665, 700],
+    sky: ['#6fb6f0', '#bfe0f7', '#f8ecd6'], far: '#a3b6cf', mid: '#61799a', farShape: 'skyline', midShape: 'buildings',
+    ground: ['#5b5f66', '#3d4046'], edge: '#b9bcc2', edgeHi: '#e9ebee', dust: '190,190,195',
+    decos: ['lamp', 'tree', 'bench', 'lamp', 'hydrant', 'busstop', 'tree'], card: 'linear-gradient(#6fb6f0, #61799a 60%, #3d4046)',
+  },
+  {
+    // Formula 1 circuit: 2 laps, brake before the corners, slipstream behind other cars
+    id: 'f1', name: 'F1-circuit', emoji: '🏁', unlock: 22, seed: 69, length: 9000, laps: 2, kind: 'circuit',
+    gravity: 1500, grip: 1.1, asphalt: true, road: true,
+    rivals: ['race', 'f1', 'rally', 'police'], aiSpeed: [660, 700, 740],
+    sky: ['#58b4f5', '#b8e0fb', '#eaf6ff'], far: '#8cc97a', mid: '#cfd5dd', farShape: 'hills', midShape: 'stands',
+    ground: ['#4a4d52', '#2f3135'], edge: '#e8e8e8', edgeHi: '#ffffff', dust: '200,200,205',
+    decos: ['tires', 'billboard', 'tree', 'tires', 'marshal'], card: 'linear-gradient(#58b4f5, #8cc97a 55%, #2f3135)',
+  },
 ];
 
 // ---------- Background shapes (height above the horizon line) ----------
@@ -55,13 +74,18 @@ const FAR_SHAPES = {
   hills: wx => 100 + 60 * Math.sin(wx / 380) + 35 * Math.sin(wx / 170 + 1),
   peaks: wx => 70 + 170 * tri01(wx / 300) * (0.65 + 0.35 * Math.sin(wx / 700)),
   craters: wx => 70 + 40 * Math.sin(wx / 500) + 15 * Math.sin(wx / 130),
+  skyline: wx => 90 + 150 * hash(Math.floor(wx / 70)),
 };
+const BUILDING_W = 150, STAND_W = 700;
 const MID_SHAPES = {
   dunes: wx => 40 + 30 * Math.sin(wx / 260) + 18 * Math.sin(wx / 120 + 1),
   canopy: wx => 75 + 22 * Math.abs(Math.sin(wx / 55)) + 20 * Math.sin(wx / 300),
   snowhills: wx => 45 + 30 * Math.sin(wx / 300) + 12 * Math.sin(wx / 110),
   lunar: wx => 35 + 20 * Math.sin(wx / 240) + 10 * Math.abs(Math.sin(wx / 70)),
+  buildings: wx => { const i = Math.floor(wx / BUILDING_W); return (wx - i * BUILDING_W) > BUILDING_W - 18 ? 30 : 110 + 170 * hash(i + 7); },
+  stands: wx => (((wx % STAND_W) + STAND_W) % STAND_W) < 600 ? 120 : 35,
 };
+function hash(i) { const s = Math.sin(i * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); }
 
 const skyStars = [];
 {
@@ -114,7 +138,49 @@ function drawBackground(wd) {
     ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, H * 0.62 + shift - 150 * S); ctx.clip();
     drawLayer('#f4f9ff', FAR_SHAPES.peaks, 0.15, H * 0.62 + shift); ctx.restore();
   }
-  drawLayer(wd.mid, MID_SHAPES[wd.midShape], 0.4, H * 0.7 + shift * 1.6);
+  const midBase = H * 0.7 + shift * 1.6;
+  drawLayer(wd.mid, MID_SHAPES[wd.midShape], 0.4, midBase);
+  if (wd.midShape === 'buildings') drawWindows(midBase);
+  if (wd.midShape === 'stands') drawCrowd(midBase);
+}
+
+// Lit windows on the city buildings
+function drawWindows(base) {
+  const off = cam.x * 0.4;
+  const i0 = Math.floor(off / BUILDING_W) - 1, i1 = Math.floor((off + W / S) / BUILDING_W) + 1;
+  for (let i = i0; i <= i1; i++) {
+    const h = 110 + 170 * hash(i + 7);
+    const left = (i * BUILDING_W - off) * S;
+    for (let y = 18; y < h - 14; y += 28) {
+      for (let x = 14; x < BUILDING_W - 30; x += 24) {
+        const lit = hash(i * 31 + x * 7 + y) > 0.45;
+        ctx.fillStyle = lit ? 'rgba(255,233,160,.85)' : 'rgba(40,55,80,.45)';
+        ctx.fillRect(left + x * S, base - (h - y) * S, 11 * S, 14 * S);
+      }
+    }
+  }
+}
+
+// Grandstands with a cheering crowd
+function drawCrowd(base) {
+  const off = cam.x * 0.4;
+  const i0 = Math.floor(off / STAND_W) - 1, i1 = Math.floor((off + W / S) / STAND_W) + 1;
+  const cols = ['#e63b2e', '#ffcc00', '#2f7de1', '#ffffff', '#33b25a', '#ff7a1a', '#8e44d6'];
+  const t = performance.now() / 1000;
+  for (let i = i0; i <= i1; i++) {
+    const left = (i * STAND_W - off) * S;
+    ctx.fillStyle = '#9aa3ad'; ctx.fillRect(left, base - 140 * S, 600 * S, 14 * S);   // roof
+    ctx.fillStyle = '#7d8691';
+    for (let px = 20; px < 600; px += 145) ctx.fillRect(left + px * S, base - 126 * S, 5 * S, 20 * S);
+    for (let row = 0; row < 4; row++) {
+      for (let px = 10; px < 590; px += 13) {
+        const k = hash(i * 977 + row * 131 + px);
+        ctx.fillStyle = cols[Math.floor(k * cols.length)];
+        const jump = k > 0.85 ? Math.abs(Math.sin(t * 6 + k * 20)) * 3 : 0;
+        ctx.beginPath(); ctx.arc(left + px * S, base - (96 - row * 20 + jump) * S, 4.5 * S, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+  }
 }
 
 // ---------- Decorations (drawn at the ground, y down, scaled) ----------
@@ -190,5 +256,60 @@ const DECO = {
     ctx.beginPath(); ctx.moveTo(0, 2); ctx.lineTo(0, -50); ctx.stroke();
     ctx.fillStyle = '#e6e8ee'; ctx.beginPath(); ctx.arc(0, -60, 26, Math.PI * 0.15, Math.PI * 0.95); ctx.fill();
     ctx.fillStyle = blink() ? '#ff3030' : '#7a1010'; ctx.beginPath(); ctx.arc(10, -68, 4, 0, Math.PI * 2); ctx.fill();
+  },
+  // --- City ---
+  lamp() {
+    ctx.fillStyle = '#4a5260'; ctx.fillRect(-3, -150, 6, 152); ctx.fillRect(-3, -150, 34, 5);
+    ctx.fillStyle = '#ffe9a0'; rr(ctx, 22, -146, 16, 7, 3); ctx.fill();
+    ctx.fillStyle = '#3a404b'; ctx.fillRect(-7, -4, 14, 6);
+  },
+  tree() {
+    ctx.fillStyle = '#8a8f99'; rr(ctx, -22, -18, 44, 20, 3); ctx.fill();
+    ctx.fillStyle = '#7a5230'; ctx.fillRect(-4, -60, 8, 44);
+    ctx.fillStyle = '#3d9a4a';
+    for (const [x, y, r] of [[0, -84, 30], [-20, -66, 20], [20, -66, 20]]) { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); }
+    ctx.fillStyle = 'rgba(255,255,255,.15)'; ctx.beginPath(); ctx.arc(-8, -94, 12, 0, Math.PI * 2); ctx.fill();
+  },
+  bench() {
+    ctx.fillStyle = '#9b6a3c'; ctx.fillRect(-30, -22, 60, 6); ctx.fillRect(-30, -38, 60, 6);
+    ctx.fillStyle = '#3a404b'; ctx.fillRect(-26, -16, 4, 18); ctx.fillRect(22, -16, 4, 18); ctx.fillRect(-26, -40, 4, 24);
+  },
+  hydrant() {
+    ctx.fillStyle = '#e63b2e'; rr(ctx, -10, -36, 20, 38, 5); ctx.fill();
+    ctx.beginPath(); ctx.arc(0, -36, 10, Math.PI, 0); ctx.fill();
+    ctx.fillRect(-16, -26, 32, 7);
+    ctx.fillStyle = '#ffcc00'; ctx.fillRect(-10, -12, 20, 4);
+  },
+  busstop() {
+    ctx.fillStyle = '#4a5260'; ctx.fillRect(-50, -96, 5, 98); ctx.fillRect(40, -96, 5, 98);
+    ctx.fillStyle = 'rgba(190,225,255,.55)'; ctx.fillRect(-45, -90, 85, 70);
+    ctx.fillStyle = '#2f7de1'; ctx.fillRect(-56, -104, 108, 10);
+    ctx.fillStyle = '#9b6a3c'; ctx.fillRect(-36, -30, 60, 6);
+    ctx.fillStyle = '#ffcc00'; ctx.beginPath(); ctx.arc(60, -110, 12, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#4a5260'; ctx.fillRect(58, -98, 4, 100);
+    ctx.fillStyle = '#333'; ctx.font = 'bold 14px sans-serif'; ctx.fillText('H', 55, -105);
+  },
+  // --- F1 circuit ---
+  tires() {
+    const cols = ['#e63b2e', '#ffffff'];
+    for (let r = 0; r < 3; r++) for (let i = 0; i < 3 - (r === 2 ? 1 : 0); i++) {
+      const x = -26 + i * 26 + (r === 2 ? 13 : 0), y = -10 - r * 16;
+      ctx.fillStyle = '#222'; rr(ctx, x - 12, y - 8, 24, 16, 6); ctx.fill();
+      ctx.fillStyle = cols[(r + i) % 2]; ctx.fillRect(x - 12, y - 2, 24, 4);
+    }
+  },
+  billboard() {
+    ctx.fillStyle = '#555'; ctx.fillRect(-60, -60, 6, 62); ctx.fillRect(54, -60, 6, 62);
+    ctx.fillStyle = '#ffffff'; rr(ctx, -80, -120, 160, 64, 6); ctx.fill();
+    ctx.strokeStyle = '#e63b2e'; ctx.lineWidth = 5; rr(ctx, -80, -120, 160, 64, 6); ctx.stroke();
+    ctx.fillStyle = '#e63b2e'; ctx.font = '900 30px "Arial Rounded MT Bold", sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('ISAAC GP', 0, -76); ctx.textAlign = 'start';
+  },
+  marshal() {
+    ctx.fillStyle = '#d8dde3'; ctx.fillRect(-26, -70, 52, 72);
+    ctx.fillStyle = '#7d8691'; ctx.fillRect(-30, -76, 60, 8);
+    ctx.fillStyle = 'rgba(190,225,255,.8)'; ctx.fillRect(-18, -60, 36, 20);
+    ctx.fillStyle = '#ff7a1a'; ctx.beginPath(); ctx.arc(0, -48, 6, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#33b25a'; ctx.fillRect(14, -92, 18, 14); ctx.fillStyle = '#555'; ctx.fillRect(12, -92, 3, 24);
   },
 };
